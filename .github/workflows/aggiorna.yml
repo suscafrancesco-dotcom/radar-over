@@ -1,1 +1,35 @@
+name: Aggiorna radar
 
+on:
+  schedule:
+    - cron: "0 6,14 * * *"   # orari UTC: in Italia 7 e 15 d'inverno, 8 e 16 d'estate
+  workflow_dispatch:          # pulsante "Run workflow"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  pagina:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pubblica.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install numpy==2.5.1 pandas==3.0.5
+      - run: python -I analisi/over.py --scarica
+      - run: mkdir _site && cp radar_over.html _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: pubblica
+        uses: actions/deploy-pages@v4
