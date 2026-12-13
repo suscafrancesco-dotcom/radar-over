@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f17">
+<title>Radar Over 1,5 / 2,5</title>
+<style>
+  :root { --bg:#0b0f17; --surface:#121826; --surface-2:#192234; --border:#253147; --text:#f1f5f9;
+    --dim:#94a3b8; --muted:#64748b; --accent:#38bdf8; --green:#22c55e; --green-bg:rgba(34,197,94,.14);
+    --green-bd:rgba(34,197,94,.42); --warn:#eab308; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font-size:14px; line-height:1.4;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  .app { max-width:980px; margin:0 auto; padding-bottom:36px; }
+  header { position:sticky; top:0; z-index:5; background:rgba(11,15,23,.95); border-bottom:1px solid var(--border); padding:10px 12px; }
+  h1 { margin:0; font-size:16px; font-weight:800; }
+  .meta { font-size:11px; color:var(--dim); margin-top:2px; }
+  .controls { display:flex; flex-direction:column; gap:8px; padding:10px 12px; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; min-width:0; max-width:100%; }
+  button, select { font-family:inherit; font-size:12px; font-weight:700; cursor:pointer; height:34px;
+    background:var(--surface); border:1px solid var(--border); color:var(--dim); padding:0 12px; border-radius:999px; }
+  select { color:var(--text); border-radius:8px; margin-left:auto; }
+  button.on { background:var(--accent); border-color:var(--accent); color:#06121f; }
+  button:focus-visible, select:focus-visible { outline:2px solid var(--text); outline-offset:1px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr)); gap:10px; padding:0 12px; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px; }
+  .card.ok { border-color:var(--green-bd); }
+  .card.started { opacity:.55; }
+  .top { display:flex; justify-content:space-between; gap:8px; font-size:11px; color:var(--dim); }
+  .teams { font-size:15px; font-weight:800; margin:6px 0 10px; }
+  .boxes { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .box { background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:7px 4px; text-align:center; }
+  .box.pass { background:var(--green-bg); border-color:var(--green-bd); }
+  .box small { display:block; font-size:10px; font-weight:700; color:var(--dim); }
+  .box b { font-size:19px; font-variant-numeric:tabular-nums; }
+  .foot { margin-top:8px; font-size:11px; color:var(--muted); }
+  .empty { padding:24px 12px; color:var(--dim); text-align:center; }
+  details { margin:16px 12px 0; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:10px 12px; font-size:12px; color:var(--dim); }
+  summary { cursor:pointer; font-weight:700; color:var(--text); }
+  table { width:100%; border-collapse:collapse; margin-top:8px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:4px 6px; border-bottom:1px solid var(--border); }
+  th:first-child, td:first-child { text-align:left; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Radar Over 1,5 / 2,5</h1>
+    <div class="meta" id="meta"></div>
+  </header>
+  <div class="controls">
+    <div class="row" id="viste"></div>
+    <div class="row">
+      <div class="row" id="leghe"></div>
+      <select id="ordine" aria-label="Ordina">
+        <option value="o15">Over 1,5 più alto</option>
+        <option value="o25">Over 2,5 più alto</option>
+        <option value="xg">xG totali</option>
+        <option value="ora">Orario</option>
+      </select>
+    </div>
+  </div>
+  <main class="grid" id="lista"></main>
+  <div class="empty" id="vuoto" hidden>Nessuna partita con questi filtri.</div>
+  <details>
+    <summary>Come sono calcolate e quanto sono affidabili</summary>
+    <p id="nota"></p>
+    <table id="fasce"></table>
+  </details>
+</div>
+<script>
+"use strict";
+const D = /*DATI*/null;
+const stato = { vista: "ok", lega: "Tutte", ordine: "o15" };
+const $ = id => document.getElementById(id);
+const num = (x, d = 1) => x.toFixed(d).replace(".", ",");
+const el = (tag, cls, testo) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (testo !== undefined) e.textContent = testo;
+  return e;
+};
+
+function bottoni(contenitore, voci, chiave) {
+  contenitore.replaceChildren(...voci.map(([valore, etichetta]) => {
+    const b = el("button", stato[chiave] === valore ? "on" : "", etichetta);
+    b.setAttribute("aria-pressed", stato[chiave] === valore);
+    b.onclick = () => { stato[chiave] = valore; disegna(); };
+    return b;
+  }));
+}
+
+function riquadro(nome, valore, passa) {
+  const b = el("div", passa ? "box pass" : "box");
+  b.append(el("small", "", nome), el("b", "", valore));
+  return b;
+}
+
+function scheda(m) {
+  const iniziata = new Date(m.inizio) <= new Date();
+  const c = el("article", "card" + (m.ok ? " ok" : "") + (iniziata ? " started" : ""));
+  const top = el("div", "top");
+  const quando = new Date(m.inizio).toLocaleString("it-IT", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  top.append(el("span", "", m.lega), el("span", "", (iniziata ? "Iniziata · " : "") + quando));
+  const box = el("div", "boxes");
+  box.append(
+    riquadro("OVER 1,5", num(m.o15) + "%", m.o15 >= D.soglie.o15),
+    riquadro("OVER 2,5", num(m.o25) + "%", m.o25 >= D.soglie.o25),
+    riquadro("xG TOTALI", num(m.xg, 2), m.xg >= D.soglie.xg));
+  const foot = el("div", "foot", `Chiuse con 0-1 gol nelle ultime ${D.finestra}: casa ${m.qh}%, ospite ${m.qa}%`);
+  c.append(top, el("div", "teams", `${m.casa} - ${m.ospite}`), box, foot);
+  return c;
+}
+
+function disegna() {
+  const nOk = D.partite.filter(m => m.ok).length;
+  bottoni($("viste"), [["ok", `Selezionate (${nOk})`], ["tutte", `Tutte (${D.partite.length})`]], "vista");
+  const leghe = ["Tutte", ...new Set(D.partite.map(m => m.lega))];
+  bottoni($("leghe"), leghe.map(l => [l, l]), "lega");
+  const chiave = stato.ordine;
+  const lista = D.partite
+    .filter(m => (stato.vista === "tutte" || m.ok) && (stato.lega === "Tutte" || m.lega === stato.lega))
+    .sort((a, b) => chiave === "ora" ? a.inizio.localeCompare(b.inizio) : b[chiave] - a[chiave]);
+  $("lista").replaceChildren(...lista.map(scheda));
+  $("vuoto").hidden = lista.length > 0;
+}
+
+$("ordine").onchange = e => { stato.ordine = e.target.value; disegna(); };
+$("meta").textContent = `Calcolato il ${D.calcolato} · risultati fino al ${D.ultimo_risultato} · soglie: O1,5 ≥ ${D.soglie.o15}%, O2,5 ≥ ${D.soglie.o25}%, xG ≥ ${num(D.soglie.xg)}`;
+$("nota").textContent = `Dixon-Coles semplificato, calibrato sulle stagioni 2024/25 e 2025/26. ${D.penalita} La tabella confronta l'Over 1,5 stimato con quello uscito nel 2026/27, stagione non usata per calibrare. Sono probabilità, non certezze.`;
+const riga = (tag, celle) => { const tr = el("tr"); tr.append(...celle.map(t => el(tag, "", t))); return tr; };
+$("fasce").append(riga("th", ["Fascia stimata", "Partite", "Previsto", "Uscito"]),
+  ...D.fasce.map(f => riga("td", [f.fascia, String(f.n), num(f.previsto) + "%", num(f.reale) + "%"])));
+disegna();
+setInterval(disegna, 60000);
+</script>
+</body>
+</html>
